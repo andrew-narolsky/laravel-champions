@@ -27,15 +27,21 @@ class ClubSeeder extends Seeder
         foreach (glob(database_path('data/clubs') . '/*.json') as $file) {
             $this->seedFile($file, $countries);
         }
+
+        foreach (glob(database_path('data/clubs') . '/*/*.json') as $file) {
+            $this->seedFile($file, $countries);
+        }
     }
 
     /**
      * Country files (<country-slug>.json) take the country from the file name,
-     * the new clubs file from each club's "country" field.
+     * the new clubs file and files in year folders (data/clubs/2026/*.json, clubs added that year)
+     * take it from each club's "country" field.
      */
     protected function seedFile(string $file, Collection $countries): void
     {
-        $fileCountry = basename($file) === self::NEW_CLUBS_FILE ? null : basename($file, '.json');
+        $isCountryFile = dirname($file) === database_path('data/clubs') && basename($file) !== self::NEW_CLUBS_FILE;
+        $fileCountry = $isCountryFile ? basename($file, '.json') : null;
 
         if ($fileCountry && !$countries->has($fileCountry)) {
             return;

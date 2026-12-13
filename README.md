@@ -1,59 +1,136 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Champions Review
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+Сайт з історією європейського футболу на Laravel 12: клуби (з історичними назвами), національні ліги й кубки
+по країнах, сезони з призерами, Ліга чемпіонів / Ліга Європи / Ліга конференцій по сезонах.
+Продакшн: https://championsreview.com
 
-## About Laravel
+Усі дані лежать у JSON у `database/data/` і завантажуються сідерами. Окрема адмінка в `/admin`.
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+## Стек
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+- PHP 8.2+, Laravel 12, MariaDB
+- Vite 7 + Sass + Bootstrap 5 (фронт і адмінка)
+- Docker (nginx, php-fpm workspace, mariadb, memcached) у `docker/`
+- `spatie/laravel-sitemap` для `sitemap.xml`
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+## Локальне розгортання (Docker)
 
-## Learning Laravel
+1. Налаштувати Docker-оточення:
+   ```
+   cd docker
+   cp env-example .env        # за потреби змінити паролі/порти
+   make build                 # збирає й запускає контейнери (потім: make up / make stop / make down)
+   ```
+   Контейнери: `<PROJECT_NAME>-nginx`, `-workspace` (PHP), `-mariadb`, `-memcached`.
+   Дані MariaDB лежать у `data/mariadb` (папка не в git).
+2. Налаштувати Laravel (у корені проєкту):
+   ```
+   cp .env.example .env
+   ```
+   У `.env` вказати БД так, щоб вона збігалася з `docker/.env`: `DB_CONNECTION=mysql`, `DB_HOST=mariadb`,
+   `DB_PORT=3306`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD`; `APP_URL=https://localhost`.
+3. Усередині workspace-контейнера (`make exec` у `docker/`, або `docker exec <PROJECT_NAME>-workspace …`):
+   ```
+   composer install
+   php artisan key:generate
+   php artisan migrate --seed          # схема + усі дані (див. нижче), лише для порожньої БД
+   php artisan storage:link
+   ```
+4. Фронтенд (на хості або в контейнері):
+   ```
+   npm install
+   npm run build        # або npm run dev для розробки
+   ```
+5. Сайт: https://localhost (nginx слухає 80/443). Адмінка: `/admin`, логін створює `UserSeeder`.
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework. You can also check out [Laravel Learn](https://laravel.com/learn), where you will be guided through building a modern Laravel application.
+Скинути все й завантажити з нуля: `php artisan migrate:fresh --seed`.
 
-If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+## Що робить `db:seed`
 
-## Laravel Sponsors
+`DatabaseSeeder` викликає по черзі: `UserSeeder`, `CountrySeeder`, `CompetitionSeeder`, `ClubSeeder`, `SeasonSeeder`, `EuroSeeder`.
 
-We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the [Laravel Partners program](https://partners.laravel.com).
+| Сідер | Дані |
+|---|---|
+| `CountrySeeder` | `database/data/countries.json` |
+| `CompetitionSeeder` | `database/data/competitions/<країна>.json`, логотипи `database/data/images/competitions/` |
+| `ClubSeeder` | `database/data/clubs/<країна>.json`, нові клуби `clubs/new-clubs.json` і `clubs/<рік>/*.json`, логотипи `database/data/images/clubs/<країна>/<slug>.webp`, історичні назви (`names`) |
+| `SeasonSeeder` | `database/data/seasons/<країна>.json` і `seasons/<рік>/*.json` (результати: чемпіон, друге, третє місце) |
+| `EuroSeeder` | усі `database/data/euro/*/*.json` (єврокубки, імпорт через `euro:import --force`) |
 
-### Premium Partners
+- Усі сідери, крім `UserSeeder`, ідемпотентні (`updateOrCreate`): повторний запуск оновлює записи й не дублює їх.
+  `UserSeeder` кожного разу створює адміна, тому `db:seed` повністю запускають лише на порожній базі.
+- ID змагань у JSON сезонів (`competition_id`) відповідають порядку створення змагань, тобто порядку файлів
+  у `database/data/competitions/` (за алфавітом). Нові змагання додавати лише в кінець, щоб id не зсунулись.
+- Країни, закоментовані в `config/countries.php`, пропускаються (там список «відключених» країн для часткового сідування).
+- Формат єврокубків: `database/data/euro/README.md`.
 
-- **[Vehikl](https://vehikl.com)**
-- **[Tighten Co.](https://tighten.co)**
-- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
-- **[64 Robots](https://64robots.com)**
-- **[Curotec](https://www.curotec.com/services/technologies/laravel)**
-- **[DevSquad](https://devsquad.com/hire-laravel-developers)**
-- **[Redberry](https://redberry.international/laravel-development)**
-- **[Active Logic](https://activelogic.com)**
+## Продакшн: розгортання й оновлення коду
 
-## Contributing
+```
+git pull
+composer install --no-dev --optimize-autoloader
+php artisan migrate --force
+npm ci && npm run build            # або залити готовий public/build
+php artisan storage:link           # лише вперше
+php artisan optimize:clear         # скинути кеш після змін
+```
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+На сервері потрібен cron для планувальника:
+```
+* * * * * cd /шлях/до/проєкту && php artisan schedule:run >> /dev/null 2>&1
+```
+Він щодня виконує `sitemap:generate` (файл `public/sitemap.xml`, у git його немає).
 
-## Code of Conduct
+## Оновлення даних 2026 року (лише нове)
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+Для нових даних **не запускають повний `db:seed`**. Є дві папки з роком і два окремі сідери, які заливають тільки нове
+й не чіпають решту бази.
 
-## Security Vulnerabilities
+| Що | Файл з даними | Сідер |
+|---|---|---|
+| Нові клуби 2026 | `database/data/clubs/2026/new-clubs.json` | `NewClubs2026Seeder` |
+| Сезони 2026 з результатами | `database/data/seasons/2026/new-seasons.json` | `NewSeasons2026Seeder` |
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+### Порядок
 
-## License
+1. **Клуби** (якщо переможця або фіналіста ще немає в базі): додати запис у `clubs/2026/new-clubs.json`
+   і логотип `database/data/images/clubs/<країна>/<slug>.webp` (висота ~250 px). Клуб = slug від назви (`Str::slug(name)`),
+   поле `"country"` = slug країни, історичні назви в `names` (лише з джерел і з роками).
+2. **Сезони**: у `seasons/2026/new-seasons.json` заповнити `places` (`champion`, `runner_up`, `third_place`; у кубків без
+   `third_place`, але з `score` фіналу, напр. `"2-1"` або `"3-3, pen. 4-2"`). Назви клубів мають збігатися з `clubs.name`
+   у базі буква в букву, інакше клуб мовчки пропуститься. Записи з порожнім `champion` залити не можна (створиться
+   порожній сезон): заповнити або прибрати.
+3. Залити (спочатку клуби, потім сезони):
+   ```
+   php artisan db:seed --class=NewClubs2026Seeder
+   php artisan db:seed --class=NewSeasons2026Seeder
+   php artisan cache:clear
+   ```
+   Локально з Docker: `docker exec <PROJECT_NAME>-workspace php artisan …`.
+4. Перевірити сторінки клубу й змагання, закомітити (включно з логотипами), на проді виконати ті самі команди.
+5. За потреби оновити дати в сайтмапі: `php artisan sitemap:generate`.
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+### Формат і правила
+
+- Сезони весна–осінь (Білорусь, Естонія, Фарери, Фінляндія, Грузія, Ісландія, Казахстан, Латвія, Литва, Норвегія,
+  Ірландія, Швеція) називаються `"2026"`. Кубки Білорусі, Естонії, Норвегії та Швеції йдуть через два роки, тому їхній
+  наступний сезон `"2026-27"`.
+- Сезон ідентифікується парою `name` + `competition_id`, тому повторне завантаження оновлює результат, а не дублює його.
+- Ключі `_country` і `_competition` у `new-seasons.json` лише підказки, сідер їх ігнорує.
+- Приклади записів клубу й сезону та перелік типових помилок: `database/data/README.md`.
+- Повні `ClubSeeder` / `SeasonSeeder` також читають ці папки (`<4 цифри>/*.json`), тож при повному сідуванні нічого не губиться.
+- На наступний рік: створити `clubs/2027/`, `seasons/2027/` і сідери за зразком `NewClubs2026Seeder` / `NewSeasons2026Seeder`.
+
+### Історичні назви й сайтмап
+
+- `names` клубу показуються на сторінках сезонів за роком початку сезону (`Club::nameAt($year)`). Нова назва клубу
+  (перейменування) не змінює `updated_at` клубу автоматично, тому `lastmod` у сайтмапі для нього не оновиться,
+  поки клуб не буде перезбережено.
+
+## Корисні команди
+
+```
+php artisan euro:import database/data/euro/champions-league/2025-26.json --force   # один єврокубковий сезон
+php artisan sitemap:generate                                                       # перегенерувати sitemap.xml
+php artisan cache:clear                                                            # скинути кеш після змін даних
+```

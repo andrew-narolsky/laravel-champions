@@ -15,26 +15,42 @@ class SeasonSeeder extends Seeder
         $path = database_path('data/seasons');
         $files = glob($path . '/*.json');
 
-        $allClubNames = [];
         $seasonsData = [];
 
         foreach ($files as $file) {
-            
+
             $countrySlug = basename($file, '.json');
 
             if (in_array($countrySlug, $disallowedCountries)) {
                 continue;
             }
 
-            $data = json_decode(file_get_contents($file), true);
-
-            foreach ($data as $season) {
+            foreach (json_decode(file_get_contents($file), true) ?: [] as $season) {
                 $seasonsData[] = $season;
+            }
+        }
 
-                foreach ($season['result']['places'] ?? [] as $clubNames) {
-                    foreach ($clubNames as $clubName) {
-                        $allClubNames[] = $clubName;
-                    }
+        // New seasons added later live in year folders (data/seasons/2026/*.json), same structure as the country files
+        foreach (glob($path . '/[0-9][0-9][0-9][0-9]/*.json') as $file) {
+            foreach (json_decode(file_get_contents($file), true) ?: [] as $season) {
+                $seasonsData[] = $season;
+            }
+        }
+
+        $this->seedSeasons($seasonsData);
+    }
+
+    /**
+     * Creates/updates the given seasons (name + competition_id) with their results.
+     */
+    protected function seedSeasons(array $seasonsData): void
+    {
+        $allClubNames = [];
+
+        foreach ($seasonsData as $season) {
+            foreach ($season['result']['places'] ?? [] as $clubNames) {
+                foreach ($clubNames as $clubName) {
+                    $allClubNames[] = $clubName;
                 }
             }
         }
